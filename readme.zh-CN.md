@@ -1,127 +1,145 @@
 # Afilmory Docker 部署
 
 <p align="center">
-  🌐
   <a href="readme.md">English</a>
   ·
   <a href="readme.zh-CN.md">简体中文</a>
 </p>
 
-一个基于 Docker 的 [Afilmory](https://github.com/Afilmory/Afilmory) 部署方案，让您能够快速部署现代化的照片画廊网站。
+这是一个面向 [Afilmory](https://github.com/Afilmory/Afilmory) 的 Docker
+部署包装。它会构建 Vite 画廊、持久化照片清单和缩略图，并通过一个精简的
+Node.js 服务提供本地照片。
 
-## 🚀 快速开始
+## 环境要求
 
-### 环境要求
+- Docker 和 Docker Compose
+- Afilmory 源码的本地检出
+- 用于存放原始照片的目录
 
-- Docker
-- Docker Compose (可选)
+## 配置
 
-### 1. 修改配置文件
+### 1. 准备应用源码
 
-**`config.json`**
+Docker 构建要求 Afilmory monorepo 位于 `./afilmory`：
 
-```json
-{
-  "name": "Your Photo Gallery", // 网站名称
-  "title": "Your Photo Gallery", // 页面标题
-  "description": "Capturing beautiful moments in life", // 网站描述
-  "url": "https://", // 个人 URL
-  "accentColor": "#fb7185", // 主题色
-  "author": {
-    "name": "Your Name",
-    "url": "https://your-website.com",
-    "avatar": "https://your-avatar-url.com/avatar.png"
-  },
-  "social": {
-    "twitter": "@yourusername"
-  },
-  "extra": {
-    "accessRepo": true
-  }
-}
+```sh
+git clone https://github.com/Afilmory/Afilmory.git afilmory
 ```
 
-**`builder.config.ts`**
+源码目录保留为独立 Git 仓库，并由当前部署仓库忽略。
 
-```ts
+### 2. 创建本地配置
 
-import { defineBuilderConfig } from '@afilmory/builder'
+将公开模板复制为不会提交的本地配置文件：
 
-export default defineBuilderConfig(() => ({
-  repo: {
-    // 使用远端仓库作为 manifest 和 thumbnail 缓存
-    enable: false,
-    url: 'https://github.com/username/gallery-public',
-  },
-  storage: {
-    // 存储配置
-    provider: 's3',
-    bucket: 'your-photos-bucket',
-    region: 'us-east-1',
-    prefix: 'photos/',
-    customDomain: 'cdn.yourdomain.com',
-  },
-}))
-
+```sh
+cp .env.example .env
+cp config.example.json config.json
+cp builder.config.example.ts builder.config.ts
 ```
 
-**`.env`**
+根据实际部署修改这些本地文件，不要提交它们。
 
-- S3 存储配置
+`.env` 中的主要配置如下：
 
 ```env
-S3_ACCESS_KEY_ID=your_access_key_id
-S3_SECRET_ACCESS_KEY=your_secret_access_key
+AFILMORY_PHOTOS_PATH=/path/to/your/photos
+AFILMORY_DATA_PATH=./afilmory-data
+AFILMORY_BIND_ADDRESS=127.0.0.1
+AFILMORY_PORT=3000
+BASE_PATH=
 ```
 
-- PG (可选)
+- `AFILMORY_PHOTOS_PATH` 会只读挂载到容器 `/photos`。
+- `AFILMORY_DATA_PATH` 用于持久化 manifest 和缩略图。
+- `BASE_PATH` 可以留空表示 `/`，也可以设置为 `/gallery` 之类的前缀。
+- `ALPINE_MIRROR` 和 `PNPM_REGISTRY` 是可选的构建镜像配置。
 
-```env
-PG_CONNECTION_STRING=
+`config.json` 控制画廊名称、作者和展示信息；`builder.config.ts` 控制存储
+提供商和照片处理参数。
+
+本地存储模板会为照片 ID 添加路径摘要，避免不同目录中的同名照片互相覆盖。
+
+### 3. 构建并启动
+
+```sh
+docker compose up -d --build
 ```
 
-- GIT （可选）
+公开模板默认监听 `127.0.0.1:3000`。需要更换监听地址或端口时，修改本地
+`.env`。
 
-```env
-GIT_TOKEN=
+检查服务：
+
+```sh
+docker compose ps
+curl -I http://127.0.0.1:3000/
 ```
 
-### 2. 构建 Docker 镜像
+## 持久化数据
 
-> 大陆服务器可能会遇到 Alpine 内部安装 Perl 失败，打包失败的情况，可在 apk update 命令前插入下属指令，替换源
->
-> ```bash
-> sed -i 's/dl-cdn.alpinelinux.org/mirrors.ustc.edu.cn/g' /etc/apk/repositories
-> ```
->
-> 之后再继续执行 build 指令
+Compose 使用两个目录挂载：
 
-```bash
-docker build -t afilmory .
+| 用途 | 宿主机配置 | 容器路径 |
+| --- | --- | --- |
+| 原始照片 | `AFILMORY_PHOTOS_PATH` | `/photos:ro` |
+| Manifest 和缩略图 | `AFILMORY_DATA_PATH` | `/data:rw` |
+
+生成的缓存包括：
+
+- `/data/photos-manifest.json`
+- `/data/thumbnails/`
+
+容器启动或更新脚本执行后，会根据持久化 JSON 生成运行时文件
+`/app/apps/web/dist/manifest.js`。
+
+## 更新照片
+
+新增、修改或删除原始照片后执行：
+
+```sh
+docker compose exec afilmory /update-cache.sh
 ```
 
-### 3. 运行容器
+其他模式：
 
-```bash
-docker run -p 3000:3000 afilmory
+```sh
+# 同时重建 RSS、sitemap 和 SPA
+docker compose exec afilmory /update-cache.sh --rebuild-spa
+
+# 重新处理全部元数据和缩略图
+docker compose exec afilmory /update-cache.sh --force
+
+# 为所有照片重新生成缩略图相关数据
+docker compose exec afilmory /update-cache.sh --force-thumbnails
 ```
 
-或者使用 Docker Compose:
+增量模式仍会扫描完整照片目录，但只处理新增文件、修改时间变新的文件以及
+缺少缩略图的记录。
 
-```yaml
-services:
-  afilmory:
-    build: .
-    ports:
-      - '3000:3000'
-    environment:
-      - NODE_ENV=production
-    volumes:
-      - ./config.json:/app/config.json
-      - ./builder.config.ts:/app/builder.config.ts
-      - ./.env:/app/.env
-```
+## 反向代理
 
-## 📄 许可证
+`nginx-afilmory.example.conf` 提供了使用 URL 前缀部署时的 Nginx 示例。
+可以将它复制为被忽略的本地文件，或把对应 location 合并到宿主机现有配置。
+代理路径必须与 `BASE_PATH` 保持一致。
 
-MIT License © 2025
+生成的缩略图 URL 当前使用根路径 `/thumbnails/`，因此还需要代理该路径。
+
+## 本地文件
+
+以下文件和目录不会提交到 Git：
+
+- `.env`
+- `config.json`
+- `builder.config.ts`
+- `nginx-afilmory.conf`
+- `docker-compose.override.yaml`
+- `AGENTS.local.md`
+- `afilmory/`
+- 生成的照片、缓存、依赖和构建输出
+
+公开仓库只提交相应的模板文件。
+
+## 许可证
+
+MIT License (c) 2025

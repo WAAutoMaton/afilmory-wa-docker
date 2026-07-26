@@ -1,120 +1,150 @@
 # Afilmory Docker Deployment
 
 <p align="center">
-  🌐
   <a href="readme.md">English</a>
   ·
-  <a href="readme.zh-CN.md">简体中文</a>
+  <a href="readme.zh-CN.md">Simplified Chinese</a>
 </p>
 
-A [Afilmory](https://github.com/Afilmory/Afilmory) deployment solution based on Docker that allows you to quickly set up a modern photo gallery website.
+A Docker deployment wrapper for
+[Afilmory](https://github.com/Afilmory/Afilmory). It builds the Vite gallery,
+generates a persistent photo manifest and thumbnails, and serves local photos
+through a small Node.js server.
 
-## 🚀 Quick Start
+## Requirements
 
-### Requirements
+- Docker with Docker Compose
+- A local checkout of the Afilmory source repository
+- A directory containing source photos
 
-- Docker
-- Docker Compose (optional)
+## Setup
 
-### 1. Edit Configuration Files
+### 1. Prepare the application source
 
-**`config.json`**
+The Docker build expects the Afilmory monorepo at `./afilmory`:
 
-```json
-{
-  "name": "Your Photo Gallery", // Website name
-  "title": "Your Photo Gallery", // Page title
-  "description": "Capturing beautiful moments in life", // Website description
-  "url": "https://", // Personal URL
-  "accentColor": "#fb7185", // Theme color
-  "author": {
-    "name": "Your Name",
-    "url": "https://your-website.com",
-    "avatar": "https://your-avatar-url.com/avatar.png"
-  },
-  "social": {
-    "twitter": "@yourusername"
-  },
-  "extra": {
-    "accessRepo": true
-  }
-}
+```sh
+git clone https://github.com/Afilmory/Afilmory.git afilmory
 ```
 
-**`builder.config.ts`**
+The source checkout remains its own Git repository and is intentionally ignored
+by this deployment repository.
 
-```ts
+### 2. Create local configuration
 
-import { defineBuilderConfig } from '@afilmory/builder'
+Copy the public templates to their ignored local filenames:
 
-export default defineBuilderConfig(() => ({
-  repo: {
-    // Use remote repository as manifest and thumbnail cache
-    enable: false,
-    url: 'https://github.com/username/gallery-public',
-  },
-  storage: {
-    // Storage configuration
-    provider: 's3',
-    bucket: 'your-photos-bucket',
-    region: 'us-east-1',
-    prefix: 'photos/',
-    customDomain: 'cdn.yourdomain.com',
-  },
-}))
-
+```sh
+cp .env.example .env
+cp config.example.json config.json
+cp builder.config.example.ts builder.config.ts
 ```
 
+Edit the local files for your deployment. Do not commit them.
 
-**`.env`**
-
-- S3 storage configuration:
+The main `.env` values are:
 
 ```env
-S3_ACCESS_KEY_ID=your_access_key_id
-S3_SECRET_ACCESS_KEY=your_secret_access_key
+AFILMORY_PHOTOS_PATH=/path/to/your/photos
+AFILMORY_DATA_PATH=./afilmory-data
+AFILMORY_BIND_ADDRESS=127.0.0.1
+AFILMORY_PORT=3000
+BASE_PATH=
 ```
 
-- PG (optional):
+- `AFILMORY_PHOTOS_PATH` is mounted read-only at `/photos`.
+- `AFILMORY_DATA_PATH` stores the persistent manifest and thumbnails.
+- `BASE_PATH` can be empty for `/` or a prefix such as `/gallery`.
+- `ALPINE_MIRROR` and `PNPM_REGISTRY` are optional build-time mirrors.
 
-```env
-PG_CONNECTION_STRING=
+`config.json` controls gallery identity and presentation.
+`builder.config.ts` controls the storage provider and photo processing.
+
+The local-storage template uses a digest suffix in generated photo IDs to avoid
+collisions between equal filenames in different directories.
+
+### 3. Build and start
+
+```sh
+docker compose up -d --build
 ```
 
-- GIT (optional):
+The default public template binds to `127.0.0.1:3000`. Adjust `.env` when the
+service must listen on another address or port.
 
-```env
-GIT_TOKEN=
+Check the service:
+
+```sh
+docker compose ps
+curl -I http://127.0.0.1:3000/
 ```
 
-### 2. Build Docker Image
+## Persistent Data
 
-```bash
-docker build -t afilmory .
+Compose mounts two directories:
+
+| Purpose | Host setting | Container path |
+| --- | --- | --- |
+| Source photos | `AFILMORY_PHOTOS_PATH` | `/photos:ro` |
+| Manifest and thumbnails | `AFILMORY_DATA_PATH` | `/data:rw` |
+
+The generated cache contains:
+
+- `/data/photos-manifest.json`
+- `/data/thumbnails/`
+
+The container generates `/app/apps/web/dist/manifest.js` from the persistent
+JSON manifest whenever it starts or the update script runs.
+
+## Updating Photos
+
+After adding, changing, or removing source photos, run:
+
+```sh
+docker compose exec afilmory /update-cache.sh
 ```
 
-### 3. Run the Container
+Useful variants:
 
-```bash
-docker run -p 3000:3000 afilmory
+```sh
+# Also rebuild RSS, sitemap, and SPA output
+docker compose exec afilmory /update-cache.sh --rebuild-spa
+
+# Reprocess all metadata and thumbnails
+docker compose exec afilmory /update-cache.sh --force
+
+# Rebuild only thumbnail-derived data for every photo
+docker compose exec afilmory /update-cache.sh --force-thumbnails
 ```
 
-Or use Docker Compose:
+Incremental mode scans the complete source tree but processes only new files,
+files with a newer modification time, and entries with missing thumbnails.
 
-```yaml
-services:
-  afilmory:
-    build: .
-    ports:
-      - "3000:3000"
-    environment:
-      - NODE_ENV=production
-    volumes:
-      - ./config.json:/app/config.json
-      - ./builder.config.ts:/app/builder.config.ts
-      - ./.env:/app/.env
-```
+## Reverse Proxy
 
-## 📄 License
+`nginx-afilmory.example.conf` contains example location blocks for a gallery
+served below a URL prefix. Copy it to an ignored local file or integrate the
+relevant blocks into the host's existing Nginx configuration. Keep its path in
+sync with `BASE_PATH`.
 
-MIT License © 2025
+The thumbnail route must also be proxied because generated thumbnail URLs
+currently use the root `/thumbnails/` path.
+
+## Local Files
+
+These files are intentionally excluded from Git:
+
+- `.env`
+- `config.json`
+- `builder.config.ts`
+- `nginx-afilmory.conf`
+- `docker-compose.override.yaml`
+- `AGENTS.local.md`
+- `afilmory/`
+- Generated photos, cache, dependencies, and build output
+
+Only their example counterparts belong in the public repository.
+
+## License
+
+MIT License (c) 2025
