@@ -1,9 +1,50 @@
 #!/bin/sh
 set -eu
 
-BASE_PATH="${BASE_PATH:-}"
-VITE_BASE="${BASE_PATH:-/}/"
+normalize_base_path() {
+  value="${1:-}"
+  while [ -n "$value" ] && [ "${value#/}" != "$value" ]; do
+    value="${value#/}"
+  done
+  while [ -n "$value" ] && [ "${value%/}" != "$value" ]; do
+    value="${value%/}"
+  done
+
+  if [ -n "$value" ]; then
+    printf '/%s' "$value"
+  fi
+}
+
+BASE_PATH="$(normalize_base_path "${BASE_PATH:-}")"
+export BASE_PATH
+if [ -n "$BASE_PATH" ]; then
+  VITE_BASE="${BASE_PATH}/"
+else
+  VITE_BASE="/"
+fi
 echo "[entrypoint] BASE_PATH=${BASE_PATH}  VITE_BASE=${VITE_BASE}"
+
+MANIFEST_TMP=""
+cleanup() {
+  if [ -n "$MANIFEST_TMP" ]; then
+    rm -f "$MANIFEST_TMP"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
+
+write_manifest_js() {
+  target=/app/apps/web/dist/manifest.js
+  MANIFEST_TMP="${target}.tmp.$$"
+  {
+    printf '%s' 'window.__MANIFEST__='
+    cat /data/photos-manifest.json
+    printf '%s\n' ';'
+  } > "$MANIFEST_TMP"
+  mv -f "$MANIFEST_TMP" "$target"
+  MANIFEST_TMP=""
+}
 
 # ----- ensure data directories exist -----
 mkdir -p /data/thumbnails
@@ -34,14 +75,13 @@ rm -f /app/apps/web/public/thumbnails
 mkdir -p /app/apps/web/public/thumbnails
 
 echo "[entrypoint] Building SPA with base=${VITE_BASE} (manifest external)..."
-AFILMORY_EMBED_MANIFEST=false cd /app/apps/web && pnpm exec vite build --base "$VITE_BASE"
+cd /app/apps/web
+AFILMORY_EMBED_MANIFEST=false pnpm exec vite build --base "$VITE_BASE"
 echo "[entrypoint] SPA build finished."
 
 # ----- generate standalone manifest.js from mounted /data -----
 echo "[entrypoint] Generating manifest.js..."
-echo -n 'window.__MANIFEST__=' > /app/apps/web/dist/manifest.js
-cat /data/photos-manifest.json >> /app/apps/web/dist/manifest.js
-echo ';' >> /app/apps/web/dist/manifest.js
+write_manifest_js
 echo "[entrypoint] manifest.js generated ($(wc -c < /app/apps/web/dist/manifest.js) bytes)"
 
 # ----- start server -----
