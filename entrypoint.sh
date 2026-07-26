@@ -24,27 +24,8 @@ else
 fi
 echo "[entrypoint] BASE_PATH=${BASE_PATH}  VITE_BASE=${VITE_BASE}"
 
-MANIFEST_TMP=""
-cleanup() {
-  if [ -n "$MANIFEST_TMP" ]; then
-    rm -f "$MANIFEST_TMP"
-  fi
-}
-trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' HUP TERM
-
-write_manifest_js() {
-  target=/app/apps/web/dist/manifest.js
-  MANIFEST_TMP="${target}.tmp.$$"
-  {
-    printf '%s' 'window.__MANIFEST__='
-    cat /data/photos-manifest.json
-    printf '%s\n' ';'
-  } > "$MANIFEST_TMP"
-  mv -f "$MANIFEST_TMP" "$target"
-  MANIFEST_TMP=""
-}
 
 # ----- ensure data directories exist -----
 mkdir -p /data/thumbnails
@@ -79,10 +60,9 @@ cd /app/apps/web
 AFILMORY_EMBED_MANIFEST=false pnpm exec vite build --base "$VITE_BASE"
 echo "[entrypoint] SPA build finished."
 
-# ----- generate standalone manifest.js from mounted /data -----
-echo "[entrypoint] Generating manifest.js..."
-write_manifest_js
-echo "[entrypoint] manifest.js generated ($(wc -c < /app/apps/web/dist/manifest.js) bytes)"
+# ----- precompress the external manifest -----
+echo "[entrypoint] Compressing manifest..."
+node /app/compress-manifest.mjs
 
 # ----- start server -----
 echo "[entrypoint] Starting server on :3000"

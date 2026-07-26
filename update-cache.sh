@@ -54,13 +54,9 @@ done
 
 # ----- prevent concurrent cache writers -----
 LOCK_DIR=/data/.update-cache.lock
-MANIFEST_TMP=""
 LOCK_ACQUIRED=false
 
 cleanup() {
-  if [ -n "$MANIFEST_TMP" ]; then
-    rm -f "$MANIFEST_TMP"
-  fi
   if [ "$LOCK_ACQUIRED" = true ] && [ -f "$LOCK_DIR/pid" ] && [ "$(cat "$LOCK_DIR/pid")" = "$$" ]; then
     rm -f "$LOCK_DIR/pid"
     rmdir "$LOCK_DIR" 2>/dev/null || true
@@ -83,18 +79,6 @@ if ! printf '%s\n' "$$" > "$LOCK_DIR/pid"; then
 fi
 LOCK_ACQUIRED=true
 
-write_manifest_js() {
-  target=/app/apps/web/dist/manifest.js
-  MANIFEST_TMP="${target}.tmp.$$"
-  {
-    printf '%s' 'window.__MANIFEST__='
-    cat /data/photos-manifest.json
-    printf '%s\n' ';'
-  } > "$MANIFEST_TMP"
-  mv -f "$MANIFEST_TMP" "$target"
-  MANIFEST_TMP=""
-}
-
 # ----- symlink builder outputs to /data -----
 mkdir -p /data/thumbnails
 ln -sfn /data/photos-manifest.json /app/apps/web/src/data/photos-manifest.json
@@ -107,11 +91,6 @@ echo "[update] Running builder${BUILDER_FLAGS}..."
 pnpm run build:manifest -- ${BUILDER_FLAGS}
 echo "[update] Builder finished."
 
-# ----- regenerate manifest.js from updated manifest -----
-echo "[update] Generating manifest.js..."
-write_manifest_js
-echo "[update] manifest.js generated ($(wc -c < /app/apps/web/dist/manifest.js) bytes)"
-
 # ----- optionally rebuild SPA -----
 if [ "$REBUILD_SPA" = true ]; then
   rm -f /app/apps/web/public/thumbnails
@@ -122,10 +101,10 @@ if [ "$REBUILD_SPA" = true ]; then
   AFILMORY_EMBED_MANIFEST=false pnpm exec vite build --base "$VITE_BASE"
   echo "[update] SPA rebuild finished."
 
-  # regenerate manifest.js again since dist/ was replaced by vite build
-  echo "[update] Re-generating manifest.js after SPA build..."
-  write_manifest_js
-  echo "[update] manifest.js generated ($(wc -c < /app/apps/web/dist/manifest.js) bytes)"
 fi
+
+# Vite clears dist during a rebuild, so prepare the external manifest last.
+echo "[update] Compressing manifest..."
+node /app/compress-manifest.mjs
 
 echo "[update] Done! Refresh your browser to see new photos."

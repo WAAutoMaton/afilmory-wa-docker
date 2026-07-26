@@ -102,6 +102,8 @@ browser
 
 The server maps:
 
+- `${BASE_PATH}/manifest.json` to `/data/photos-manifest.json`, preferring a
+  fresh precompressed Brotli or gzip representation.
 - `${BASE_PATH}/originals/**` to the read-only `/photos` mount.
 - `${BASE_PATH}/thumbnails/**` and `/thumbnails/**` to `/data/thumbnails`.
 - All other routes to `/app/apps/web/dist`, with an SPA fallback.
@@ -128,8 +130,10 @@ At startup, `entrypoint.sh`:
 3. Links the builder thumbnail output to `/data/thumbnails`.
 4. Runs the builder only if the persistent manifest is absent or empty.
 5. Builds the Vite SPA using `BASE_PATH` and an external manifest.
-6. Generates `/app/apps/web/dist/manifest.js` from the persistent JSON.
-7. Starts the custom Node server on container port 3000.
+6. Precompresses the persistent JSON manifest into
+   `/app/apps/web/dist/manifest.json.br` and `manifest.json.gz`.
+7. Starts the custom Node server on container port 3000. The SPA fetches the
+   JSON manifest before importing modules that consume photo data.
 
 Recreating a container does not refresh an existing manifest. Run the cache
 update command explicitly after source photos change.
@@ -143,7 +147,8 @@ Persistent container paths:
 
 Runtime-only output:
 
-- `/app/apps/web/dist/manifest.js`
+- `/app/apps/web/dist/manifest.json.br`
+- `/app/apps/web/dist/manifest.json.gz`
 - `/app/apps/web/dist/**`
 
 The host locations are supplied by `AFILMORY_DATA_PATH` and must not be written
@@ -215,7 +220,7 @@ For root deployment changes, run the smallest relevant checks:
 sh -n entrypoint.sh
 sh -n update-cache.sh
 node --check server.mjs
-node --check strip-manifest.mjs
+node --check compress-manifest.mjs
 docker compose config --quiet
 ```
 

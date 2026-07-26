@@ -55,8 +55,8 @@ RUN apk del vips-dev libheif-dev python3 make g++
 RUN mkdir -p apps/web/public && \
     find node_modules -name "zeroperl.wasm" -path "*/esm/*" -exec cp {} apps/web/public/ \; -quit
 
-# Strip inline manifest from HTML (too large for inline, serve as separate file)
-COPY strip-manifest.mjs ./strip-manifest.mjs
+# Precompress the external manifest used by the SPA bootstrap.
+COPY compress-manifest.mjs ./compress-manifest.mjs
 
 # Custom server for production serving (handles SPA + photos + thumbnails)
 COPY server.mjs ./server.mjs

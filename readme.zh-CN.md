@@ -93,8 +93,10 @@ Compose 使用两个目录挂载：
 - `/data/photos-manifest.json`
 - `/data/thumbnails/`
 
-容器启动或更新脚本执行后，会根据持久化 JSON 生成运行时文件
-`/app/apps/web/dist/manifest.js`。
+SPA 会先从 `${BASE_PATH}/manifest.json` 获取持久化 manifest，再加载依赖照片
+数据的模块。容器启动或更新脚本执行后，会在 `/app/apps/web/dist/` 中生成仅供
+运行时使用的 Brotli 和 gzip 版本；服务器会按客户端能力返回体积最小的版本，
+不支持这两种编码时回退到原始 JSON。
 
 ## 更新照片
 

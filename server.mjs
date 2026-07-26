@@ -5,6 +5,13 @@ import { extname, resolve, sep } from 'node:path'
 const DIST = resolve(process.env.AFILMORY_SERVER_DIST_PATH || '/app/apps/web/dist')
 const PHOTOS_DIR = resolve(process.env.AFILMORY_SERVER_PHOTOS_PATH || '/photos')
 const THUMBNAILS_DIR = resolve(process.env.AFILMORY_SERVER_THUMBNAILS_PATH || '/data/thumbnails')
+const MANIFEST_PATH = resolve(process.env.AFILMORY_SERVER_MANIFEST_PATH || '/data/photos-manifest.json')
+const MANIFEST_BROTLI_PATH = resolve(
+  process.env.AFILMORY_SERVER_MANIFEST_BROTLI_PATH || '/app/apps/web/dist/manifest.json.br',
+)
+const MANIFEST_GZIP_PATH = resolve(
+  process.env.AFILMORY_SERVER_MANIFEST_GZIP_PATH || '/app/apps/web/dist/manifest.json.gz',
+)
 const BASE_PATH = normalizeBasePath(process.env.BASE_PATH || '')
 const HOST = process.env.AFILMORY_HOST || '0.0.0.0'
 const PORT = Number.parseInt(process.env.PORT || '3000', 10)
@@ -102,14 +109,16 @@ function parseRange(rangeHeader, size) {
   return { start, end: Math.min(end, size - 1) }
 }
 
-function serveFile(req, res, filePath, cacheControl) {
+function serveFile(req, res, filePath, cacheControl, headers = {}) {
   try {
     const stats = statSync(filePath)
     if (!stats.isFile()) return false
 
     const ext = extname(filePath).toLowerCase()
-    res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream')
+    res.setHeader('Content-Type', headers.contentType || MIME[ext] || 'application/octet-stream')
     res.setHeader('Cache-Control', cacheControl)
+    if (headers.contentEncoding) res.setHeader('Content-Encoding', headers.contentEncoding)
+    if (headers.vary) res.setHeader('Vary', headers.vary)
     res.setHeader('Last-Modified', stats.mtime.toUTCString())
     res.setHeader('Accept-Ranges', 'bytes')
     const etag = createEtag(stats)
@@ -151,6 +160,58 @@ function serveFile(req, res, filePath, cacheControl) {
   } catch {
     return false
   }
+}
+
+function acceptsEncoding(header, encoding) {
+  if (typeof header !== 'string') return false
+
+  let wildcardQuality = 0
+  for (const entry of header.split(',')) {
+    const [name, ...parameters] = entry.trim().toLowerCase().split(';')
+    const qualityParameter = parameters.find((parameter) => parameter.trim().startsWith('q='))
+    const quality = qualityParameter ? Number.parseFloat(qualityParameter.trim().slice(2)) : 1
+    const normalizedQuality = Number.isFinite(quality) ? quality : 0
+
+    if (name === encoding) return normalizedQuality > 0
+    if (name === '*') wildcardQuality = normalizedQuality
+  }
+
+  return wildcardQuality > 0
+}
+
+function serveManifest(req, res) {
+  let sourceStats
+  try {
+    sourceStats = statSync(MANIFEST_PATH)
+  } catch {
+    return false
+  }
+
+  const variants = [
+    { encoding: 'br', path: MANIFEST_BROTLI_PATH },
+    { encoding: 'gzip', path: MANIFEST_GZIP_PATH },
+  ]
+
+  for (const variant of variants) {
+    if (!acceptsEncoding(req.headers['accept-encoding'], variant.encoding)) continue
+
+    try {
+      if (statSync(variant.path).mtimeMs < sourceStats.mtimeMs) continue
+    } catch {
+      continue
+    }
+
+    return serveFile(req, res, variant.path, NO_CACHE, {
+      contentType: MIME['.json'],
+      contentEncoding: variant.encoding,
+      vary: 'Accept-Encoding',
+    })
+  }
+
+  return serveFile(req, res, MANIFEST_PATH, NO_CACHE, {
+    contentType: MIME['.json'],
+    vary: 'Accept-Encoding',
+  })
 }
 
 function stripBase(pathname) {
@@ -204,6 +265,13 @@ const server = createServer((req, res) => {
   if (pathname.includes('\0')) {
     res.statusCode = 400
     res.end('Bad Request')
+    return
+  }
+
+  if (pathname === '/manifest.json') {
+    if (serveManifest(req, res)) return
+    res.statusCode = 404
+    res.end('Manifest not found')
     return
   }
 

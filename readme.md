@@ -97,8 +97,12 @@ The generated cache contains:
 - `/data/photos-manifest.json`
 - `/data/thumbnails/`
 
-The container generates `/app/apps/web/dist/manifest.js` from the persistent
-JSON manifest whenever it starts or the update script runs.
+The SPA fetches the persistent manifest from `${BASE_PATH}/manifest.json`
+before loading photo-dependent modules. Whenever the container starts or the
+update script runs, it creates runtime-only Brotli and gzip representations in
+`/app/apps/web/dist/`; the server negotiates the smallest supported response
+and falls back to the original JSON for clients that do not support either
+encoding.
 
 ## Updating Photos
 
