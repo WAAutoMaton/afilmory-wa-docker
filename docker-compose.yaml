@@ -1,0 +1,17 @@
+services:
+  afilmory:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        ALPINE_MIRROR: ${ALPINE_MIRROR:-}
+        PNPM_REGISTRY: ${PNPM_REGISTRY:-https://registry.npmjs.org}
+    ports:
+      - '${AFILMORY_BIND_ADDRESS:-127.0.0.1}:${AFILMORY_PORT:-3000}:3000'
+    volumes:
+      - '${AFILMORY_PHOTOS_PATH:-./photos}:/photos:ro'
+      - '${AFILMORY_DATA_PATH:-./afilmory-data}:/data'
+    environment:
+      NODE_ENV: production
+      BASE_PATH: ${BASE_PATH:-}
+    restart: unless-stopped

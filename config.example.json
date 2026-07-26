@@ -1,0 +1,22 @@
+{
+  "name": "Your Photo Gallery",
+  "title": "Your Photo Gallery",
+  "description": "A personal collection of photographs.",
+  "url": "https://gallery.example.com",
+  "accentColor": "#fb7185",
+  "ogImage": {
+    "width": 1200,
+    "height": 630
+  },
+  "author": {
+    "name": "Your Name",
+    "url": "https://example.com",
+    "avatar": ""
+  },
+  "social": {
+    "twitter": ""
+  },
+  "extra": {
+    "accessRepo": false
+  }
+}

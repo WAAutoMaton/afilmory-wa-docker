@@ -1,0 +1,25 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Local deployment configuration
+/config.json
+/builder.config.ts
+/nginx-afilmory.conf
+/docker-compose.override.yaml
+/AGENTS.local.md
+
+# Local upstream source checkout (maintained as its own Git repository)
+/afilmory/
+
+# Generated data and dependencies
+/afilmory-data/
+/photos/
+node_modules/
+dist/
+coverage/
+.pnpm-store/
+*.log
+*.tsbuildinfo
+.DS_Store
