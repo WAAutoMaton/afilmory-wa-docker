@@ -17,7 +17,9 @@ Before changing anything under `afilmory/`, also read
 This checkout has two Git worktrees:
 
 - The root repository contains the Docker deployment wrapper.
-- `afilmory/` is a separate checkout of the upstream application monorepo.
+- `afilmory/` is a separate checkout of the companion
+  `WAAutoMaton/afilmory-wa` application fork. Keep
+  `Afilmory/Afilmory` configured as its `upstream` remote.
 
 Inspect both before editing:
 
@@ -174,19 +176,21 @@ docker compose exec afilmory /update-cache.sh --force-thumbnails
 docker compose exec afilmory /update-cache.sh --force-manifest
 ```
 
-Incremental selection is based on the source key, source mtime, and thumbnail
-existence. The builder rewrites the complete JSON manifest after processing,
-and `update-cache.sh` then rewrites the runtime `manifest.js`.
+Incremental selection uses the provider fingerprint when available (for
+example S3 ETag, GitHub SHA, or the local mtime/ctime/size fingerprint), with
+size and mtime as fallbacks. A changed source invalidates its thumbnail,
+blurhash, EXIF, tone analysis, and derived location. Thumbnail checks use the
+configured digest-suffixed photo ID.
 
-Current implementation caveats:
+Manifests are replaced atomically. `update-cache.sh` also holds
+`/data/.update-cache.lock` so a second cache writer fails instead of corrupting
+the runtime files. Originals and thumbnails use HTTP validators rather than an
+immutable cache policy, allowing same-URL replacements to be revalidated.
 
-1. A same-key file selected because its mtime changed may still reuse cached
-   thumbnail, EXIF, and tone data unless force flags are used.
-2. A content change that preserves or decreases mtime is not selected.
-3. Originals and thumbnails use long-lived immutable HTTP caching, so replacing
-   content at an unchanged URL can leave clients with an older response.
-4. A plain incremental update does not rebuild Vite-time RSS or sitemap output.
-5. `manifest.js` is rewritten in place; never run concurrent cache updates.
+After upgrading a manifest created before source fingerprints were stored, the
+next incremental run reprocesses fingerprint-capable entries once. A plain
+incremental update still does not rebuild Vite-time RSS or sitemap output; use
+`--rebuild-spa` when those files must change.
 
 ## Read-Only Inspection
 

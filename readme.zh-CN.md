@@ -20,13 +20,16 @@ Node.js 服务提供本地照片。
 
 ### 1. 准备应用源码
 
-Docker 构建要求 Afilmory monorepo 位于 `./afilmory`：
+Docker 构建要求兼容的 Afilmory fork 位于 `./afilmory`。该 fork 包含当前部署
+所需的 base path、外置 manifest 和增量缓存修复：
 
 ```sh
-git clone https://github.com/Afilmory/Afilmory.git afilmory
+git clone https://github.com/WAAutoMaton/afilmory-wa.git afilmory
+git -C afilmory remote add upstream https://github.com/Afilmory/Afilmory.git
 ```
 
-源码目录保留为独立 Git 仓库，并由当前部署仓库忽略。
+源码目录保留为独立 Git 仓库，并由当前部署仓库忽略。同步官方更新时应通过
+配套 fork 合并，不要直接用未包含兼容补丁的官方工作树替换该目录。
 
 ### 2. 创建本地配置
 
@@ -114,8 +117,13 @@ docker compose exec afilmory /update-cache.sh --force
 docker compose exec afilmory /update-cache.sh --force-thumbnails
 ```
 
-增量模式仍会扫描完整照片目录，但只处理新增文件、修改时间变新的文件以及
-缺少缩略图的记录。
+增量模式仍会扫描完整照片目录，但只处理新增文件、源指纹发生变化的文件以及
+缺少缩略图的记录。源文件变化后会重新生成缩略图和派生元数据。从不含源指纹
+的旧 manifest 升级时，首次更新可能会重新处理一次已有记录以写入指纹。
+
+同一时间只允许一个缓存更新任务运行。脚本会在 `/data` 中加锁，并原子替换
+运行时 manifest。普通更新不会重建 RSS 或 sitemap；需要更新这些产物时使用
+`--rebuild-spa`。
 
 ## 反向代理
 

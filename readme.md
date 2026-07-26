@@ -21,14 +21,18 @@ through a small Node.js server.
 
 ### 1. Prepare the application source
 
-The Docker build expects the Afilmory monorepo at `./afilmory`:
+The Docker build expects the compatible Afilmory fork at `./afilmory`. This
+fork contains the base-path, external-manifest, and incremental-cache fixes
+used by this deployment wrapper:
 
 ```sh
-git clone https://github.com/Afilmory/Afilmory.git afilmory
+git clone https://github.com/WAAutoMaton/afilmory-wa.git afilmory
+git -C afilmory remote add upstream https://github.com/Afilmory/Afilmory.git
 ```
 
 The source checkout remains its own Git repository and is intentionally ignored
-by this deployment repository.
+by this deployment repository. Pull upstream changes through the companion fork
+instead of replacing the checkout with an unpatched upstream tree.
 
 ### 2. Create local configuration
 
@@ -117,8 +121,15 @@ docker compose exec afilmory /update-cache.sh --force
 docker compose exec afilmory /update-cache.sh --force-thumbnails
 ```
 
-Incremental mode scans the complete source tree but processes only new files,
-files with a newer modification time, and entries with missing thumbnails.
+Incremental mode scans the complete source tree but processes only new or
+changed source fingerprints and entries with missing thumbnails. A changed
+source regenerates its thumbnail and derived metadata. The first update after
+upgrading an older manifest may reprocess existing entries once to record their
+fingerprints.
+
+Only one cache update can run at a time. The script uses a lock in `/data` and
+atomically replaces the runtime manifest. A plain update does not rebuild RSS
+or sitemap output; use `--rebuild-spa` when those generated files must change.
 
 ## Reverse Proxy
 
